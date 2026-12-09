@@ -1,12 +1,29 @@
-# AGENTS.md — Helm
+# AGENTS.md
+
+Local instructions for this repo. The constitution in `luke-agents/AGENTS.md` still applies.
 
 A made-to-order USB-C macropad: 6 MX keys (2×3) + one clickable EC11 knob, on a
-Seeed XIAO RP2040, QMK/Vial firmware, PETG two-piece 15° case. 21 tracked
-files, no build system, no CI.
+Seeed XIAO RP2040, QMK/Vial firmware, PETG two-piece 15° case. Most of this repo
+is **physical engineering**, not software. The constraints that matter are
+manufacturing and fit, and several are one-sided in a way that is not obvious from
+the geometry.
 
-Most of this repo is **physical engineering**, not software. The constraints
-that matter are manufacturing and fit, and several are one-sided in a way that
-is not obvious from the geometry.
+## Read first
+
+- Evidence/status definitions and the current audit: `docs/VALIDATION_STATUS.md`.
+- Product scope and dimensions: `docs/PRODUCT_SPEC.md`.
+- Single BOM authority: `hardware/bom.csv` (`BOM.md` is a summary only). Never record a price without a supplier URL and access date.
+- Wiring vs firmware: `WIRING.md` must stay in sync with `firmware/qmk/keyboards/handwired/helm/keyboard.json`. CAD changes go through `cad/helm_parameters.scad` only.
+
+## Rules for this repo
+
+- Keep BOM, wiring, firmware, and CAD synchronized. If you change one, update the others in the same commit or record the divergence as BLOCKED.
+- Generated files (`stl/*.stl`, `firmware/*.uf2`) are outputs. Source of authority is `cad/*.scad` and `firmware/qmk/`. Never hand-edit an STL or UF2. Regenerate and record tool version, command, and resulting hashes in `docs/VALIDATION_STATUS.md`.
+- Do not fabricate physical validation. A build or render is not a test. Physical results require a dated owner test record (use `production/unit-record-template.md`); blank fields mean not run.
+- Preserve revision history. Committed STL/UF2 hashes are recorded in `docs/VALIDATION_STATUS.md`; any regeneration must update that record.
+- Do not introduce speculative features. V1 scope is frozen in `docs/PRODUCT_SPEC.md` section 5; FiveByFive stays separate.
+- Run available checks before declaring completion: at minimum, re-verify WIRING.md against keyboard.json, recompute CAD derived dimensions, and confirm `hardware/bom.csv` rows match PROCUREMENT.md statuses. Record the actual command output.
+- No secrets, API keys, or customer data in the repo.
 
 ## `cad/helm_parameters.scad` is the single source of truth
 
@@ -111,60 +128,71 @@ publicly exhibited, revisit that flag.
 `keyboard.json` sets `"url": "https://github.com/duketopceo/helm"`, which GitHub
 redirects to this repo. It resolves; the name is just stale.
 
-## You probably cannot rebuild either artifact here
+## Rebuilding artifacts in this environment
 
-Verified absent in the development environment used to write this file:
+Cloud and many agent environments do not ship OpenSCAD or QMK (`which qmk` /
+`which openscad` often empty). Treat that as normal:
 
-```
-$ which qmk      -> not found
-$ which openscad -> not found
-```
-
-So:
-
-- **`firmware/handwired_helm_vial.uf2` (80384 bytes) is the only flashable
-  firmware.** Flash it as-is. Changing `keymap.c` or `keyboard.json` does not
-  change the `.uf2` — it is a prebuilt binary and there is no CI here that
-  rebuilds it.
-- **`stl/*.stl` cannot be regenerated** without OpenSCAD. `cad/*.scad` and
-  `stl/*.stl` were last touched in the same commit, so they are currently in
-  sync, but nothing enforces that.
+- **`firmware/handwired_helm_vial.uf2` (80,384 bytes)** is the checked-in flashable
+  binary. Editing `keymap.c` or `keyboard.json` does not change it until someone
+  rebuilds locally and updates the UF2 plus `docs/VALIDATION_STATUS.md` hashes.
+- **`stl/*.stl`** must be exported from `cad/*.scad` with OpenSCAD when parameters
+  change. Nothing in-repo enforces freshness except discipline and the validation
+  audit.
 
 If you change `cad/helm_parameters.scad`, say explicitly in the commit that the
-STLs are now stale and need a local OpenSCAD export. Do not let a parameter
-change land looking complete when the printable output no longer matches it.
+STLs are stale until a local OpenSCAD export. Do not let a parameter change land
+looking complete when the printable output no longer matches it.
 
-## No tests, no CI, no build
+## What to update together
 
-There is no build step, no test suite, and no workflow. The gates that exist:
-
-```bash
-python scripts/luke-index-watcher.py --check   # INDEX.md freshness
-```
-
-`--check` **currently fails** — `INDEX.md` was last synced 2026-09-10. That is
-pre-existing. Regenerating produces a large diff; keep it in its own commit.
-
-For CAD, "testing" means rendering in OpenSCAD and measuring. For firmware, it
-means flashing and enumerating as HID on macOS, Windows and Linux — the README's
-first-working sequence deliberately does that with a single flying-lead key and
-one encoder *before* printing anything.
-
-## Identity constraints
-
-Made-to-order and private. `README.md` states the locked spec and the buy list;
-`BOM.md` is the parts list; `WIRING.md` is the pinout and assembly notes. These
-four documents overlap, but not uniformly — update the ones your change actually
-affects:
+Made-to-order and private. `README.md` states the locked spec; `hardware/bom.csv`
+is the BOM authority (`BOM.md` summarizes); `WIRING.md` is pinout and assembly.
+Update the documents your change actually affects:
 
 | Change | Update |
 |---|---|
-| A part, quantity, or spec in `cad/helm_parameters.scad` | `BOM.md`, and `README.md` if it is in the locked-spec table |
+| A part, quantity, or spec in `cad/helm_parameters.scad` | `hardware/bom.csv`, `BOM.md` if user-facing, `README.md` if in the locked-spec table |
 | A pin, matrix position, or encoder pin in `keyboard.json` | `WIRING.md` |
 | A documented fit constraint, e.g. `plate_thickness` or `mx_corner_r` | the document that states that constraint, plus the SCAD comment |
-| Assembly order or tooling | `WIRING.md` |
+| Assembly order or tooling | `WIRING.md`, often `docs/ASSEMBLY.md` |
 
-A change that alters a part without a matching `BOM.md` entry produces a board
-that cannot be ordered, and a pin change without a `WIRING.md` update produces a
-board that cannot be assembled. Those two are the failures worth catching; a CAD
-change does not automatically require touching all three documents.
+A part change without a matching `hardware/bom.csv` row yields a board that cannot
+be ordered; a pin change without `WIRING.md` yields a board that cannot be
+assembled. Those are the failures worth catching before merge.
+
+## Code graph index (optional accelerator)
+
+This repo may be indexed by `codebase-memory-mcp` (CBM) on an agent's local
+machine — `.codebase-memory/` is gitignored. If your harness exposes CBM
+tools (`search_graph`, `trace_path`, `get_architecture`, `detect_changes`),
+prefer them for structural questions — symbol lookup, caller/callee traces,
+impact analysis — instead of grep/read loops. Reindex after large refactors
+(`index_repository`); treat `.codebase-memory/graph.db.zst` as a local cache
+artifact, never commit it.
+
+## Build quick reference (from README, VERIFIED_REPO)
+
+```bash
+cd cad
+openscad -o ../stl/helm_plate.stl helm_plate.scad
+openscad -o ../stl/helm_bottom.stl helm_bottom.scad
+```
+
+Firmware: clone `vial-kb/vial-qmk`, pin the commit, copy `firmware/qmk/keyboards/handwired/helm/` into `keyboards/handwired/`, then `qmk compile -kb handwired/helm -km vial`. Record the upstream commit and resulting UF2 sha256 in `docs/VALIDATION_STATUS.md`.
+
+## Checks and testing
+
+There is no CI workflow (see `docs/VALIDATION_STATUS.md`). Available gates:
+
+```bash
+python3 scripts/luke-index-watcher.py --check   # INDEX.md freshness
+```
+
+`--check` exits 1 when `INDEX.md` is stale relative to tracked files; regenerate
+with `python3 scripts/luke-index-watcher.py` in a dedicated commit if needed.
+
+For CAD, testing means rendering in OpenSCAD and measuring. For firmware, it means
+flashing and enumerating as HID on macOS, Windows, and Linux — the README first-working
+sequence uses one flying-lead key and one encoder *before* printing anything.
+Record physical results on `production/unit-record-template.md`.
